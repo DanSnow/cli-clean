@@ -3,6 +3,7 @@ use crate::brew::BrewClient;
 use crate::error::Result;
 use crate::ignorelist::{build_ignorelist_matcher, is_ignored};
 use crate::types::{AnalysisResult, BrewPackage, Config, PackageUsage};
+use futures::future::join_all;
 use jiff::{Span, Zoned};
 
 pub async fn analyze_packages(
@@ -24,9 +25,8 @@ pub async fn analyze_packages(
         ))
     })?;
 
-    let mut package_usages = Vec::new();
-
-    for mut package in packages {
+    // Analyze packages concurrently
+    let package_futures = packages.into_iter().map(|mut package| async {
         // Get binaries for this package
         let binaries = brew_client.get_package_binaries(&package.name).await?;
         package.binaries = binaries.clone();
@@ -39,13 +39,21 @@ pub async fn analyze_packages(
             None
         };
 
-        // Query Atuin for usage of each binary
+        // Query Atuin for usage of each binary concurrently
         let mut most_recent_use: Option<Zoned> = None;
         let mut total_usage_count = 0;
 
         if !is_pkg_ignored {
-            for binary in &binaries {
-                if let Some((last_used, count)) = atuin_client.query_command_usage(binary).await? {
+            // Query all binaries concurrently
+            let binary_futures: Vec<_> = binaries
+                .iter()
+                .map(|binary| atuin_client.query_command_usage(binary))
+                .collect();
+
+            let results = join_all(binary_futures).await;
+
+            for result in results {
+                if let Ok(Some((last_used, count))) = result {
                     total_usage_count += count;
 
                     if Some(&last_used) > most_recent_use.as_ref() {
@@ -55,13 +63,21 @@ pub async fn analyze_packages(
             }
         }
 
-        package_usages.push(PackageUsage {
+        Ok::<PackageUsage, rootcause::Report<crate::error::CliCleanError>>(PackageUsage {
             package,
             last_used: most_recent_use,
             usage_count: total_usage_count,
             is_ignored: is_pkg_ignored,
             ignore_reason,
-        });
+        })
+    });
+
+    // Execute all package analyses concurrently and collect results
+    let results = join_all(package_futures).await;
+
+    let mut package_usages = Vec::new();
+    for result in results {
+        package_usages.push(result?);
     }
 
     // Categorize packages

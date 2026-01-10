@@ -42,3 +42,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Regular expressions for command parsing
 regex = "1.11"
 rootcause = "0.11.1"
+
+# Async utilities for concurrent operations
+futures = "0.3"
