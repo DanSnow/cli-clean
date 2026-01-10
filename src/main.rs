@@ -122,15 +122,25 @@ async fn main() -> Result<()> {
 
     // Uninstall packages
     println!();
+    let mut failed_packages = Vec::new();
+
     for package in &selected {
         if config_result.general.dry_run {
             println!("{} {}", "DRY-RUN: Would uninstall".yellow(), package);
         } else {
             println!("{} {}", "Uninstalling".cyan(), package);
-            brew_client
+            match brew_client
                 .uninstall_package(package, config_result.general.dry_run)
-                .await?;
-            println!("{} {}", "✓ Uninstalled".green(), package);
+                .await
+            {
+                Ok(_) => {
+                    println!("{} {}", "✓ Uninstalled".green(), package);
+                }
+                Err(e) => {
+                    println!("{} {} - {}", "✗ Failed to uninstall".red(), package, e);
+                    failed_packages.push((package.clone(), e.to_string()));
+                }
+            }
         }
     }
 
@@ -168,6 +178,25 @@ async fn main() -> Result<()> {
         if cleaned_taps == 0 {
             println!("{}", "No empty taps found".green());
         }
+    }
+
+    // Report failures if any
+    if !failed_packages.is_empty() {
+        println!();
+        println!("{}", "Failed to uninstall the following packages:".red().bold());
+        for (package, error) in &failed_packages {
+            println!("  {} - {}", package.red(), error);
+        }
+        println!();
+        println!(
+            "{}",
+            format!(
+                "Summary: {} succeeded, {} failed",
+                selected.len() - failed_packages.len(),
+                failed_packages.len()
+            )
+            .yellow()
+        );
     }
 
     println!();

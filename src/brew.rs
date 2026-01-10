@@ -2,6 +2,8 @@ use crate::error::{CliCleanError, Result};
 use crate::types::BrewPackage;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::Path;
+use tokio::fs;
 use tokio::process::Command;
 
 pub struct BrewClient {
@@ -96,25 +98,53 @@ impl BrewClient {
     }
 
     /// Get all binaries installed by a package
+    /// Uses direct filesystem crawling instead of `brew list` for better performance
     pub async fn get_package_binaries(&self, package: &str) -> Result<Vec<String>> {
-        let output = Command::new(&self.brew_path)
-            .args(["list", package])
-            .output()
-            .await
-            .map_err(|e| CliCleanError::CommandExecutionFailed(e.to_string()))?;
+        // Determine Homebrew prefix based on architecture
+        let cellar_paths = [
+            format!("/opt/homebrew/Cellar/{}", package),
+            format!("/usr/local/Cellar/{}", package),
+        ];
 
-        if !output.status.success() {
-            return Ok(Vec::new().into());
+        let mut binaries = Vec::new();
+
+        for cellar_path in &cellar_paths {
+            let package_path = Path::new(cellar_path);
+
+            // Check if package directory exists
+            if !package_path.exists() {
+                continue;
+            }
+
+            // Find bin directory within the package
+            // Structure is typically: /Cellar/<package>/<version>/bin/
+            if let Ok(mut versions) = fs::read_dir(package_path).await {
+                while let Ok(Some(version_entry)) = versions.next_entry().await {
+                    let bin_path = version_entry.path().join("bin");
+
+                    if bin_path.exists() && bin_path.is_dir() {
+                        if let Ok(mut bin_entries) = fs::read_dir(&bin_path).await {
+                            while let Ok(Some(entry)) = bin_entries.next_entry().await {
+                                let path = entry.path();
+                                // Only include files (binaries), not directories
+                                if path.is_file() {
+                                    if let Some(binary_name) = path.file_name() {
+                                        if let Some(name_str) = binary_name.to_str() {
+                                            binaries.push(name_str.to_string());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // If we found binaries, no need to check alternative paths
+            if !binaries.is_empty() {
+                break;
+            }
         }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let binaries: Vec<String> = stdout
-            .lines()
-            .filter(|line| line.contains("/bin/") && !line.ends_with('/'))
-            .filter_map(|line| {
-                line.split('/').last().map(|s| s.to_string())
-            })
-            .collect();
 
         Ok(binaries)
     }
