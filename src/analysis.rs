@@ -3,8 +3,10 @@ use crate::brew::BrewClient;
 use crate::error::Result;
 use crate::ignorelist::{build_ignorelist_matcher, is_ignored};
 use crate::types::{AnalysisResult, BrewPackage, Config, PackageUsage};
-use futures::future::join_all;
+use futures::stream::{self, StreamExt};
 use jiff::{Span, Zoned};
+use std::sync::Arc;
+use tokio::sync::Semaphore;
 
 pub async fn analyze_packages(
     packages: Vec<BrewPackage>,
@@ -25,60 +27,82 @@ pub async fn analyze_packages(
         ))
     })?;
 
-    // Analyze packages concurrently
-    let package_futures = packages.into_iter().map(|mut package| async {
-        // Get binaries for this package
-        let binaries = brew_client.get_package_binaries(&package.name).await?;
-        package.binaries = binaries.clone();
+    // Limit concurrency to avoid overwhelming the system
+    // Use available parallelism from standard library
+    let max_concurrent = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .max(4)
+        .min(16);
+    let semaphore = Arc::new(Semaphore::new(max_concurrent));
 
-        // Check if package is ignored
-        let is_pkg_ignored = is_ignored(&package.name, &ignorelist_matcher);
-        let ignore_reason = if is_pkg_ignored {
-            Some("matched ignorelist pattern".to_string())
-        } else {
-            None
-        };
+    // Analyze packages with controlled concurrency
+    let package_usages: Vec<PackageUsage> = stream::iter(packages)
+        .map(|mut package| {
+            let sem = semaphore.clone();
+            let ignorelist_matcher = &ignorelist_matcher;
 
-        // Query Atuin for usage of each binary concurrently
-        let mut most_recent_use: Option<Zoned> = None;
-        let mut total_usage_count = 0;
+            async move {
+                // Acquire semaphore permit to limit concurrency
+                let _permit = sem.acquire().await.unwrap();
 
-        if !is_pkg_ignored {
-            // Query all binaries concurrently
-            let binary_futures: Vec<_> = binaries
-                .iter()
-                .map(|binary| atuin_client.query_command_usage(binary))
-                .collect();
+                // Get binaries for this package
+                let binaries = brew_client.get_package_binaries(&package.name).await?;
+                package.binaries = binaries.clone();
 
-            let results = join_all(binary_futures).await;
+                // Check if package is ignored
+                let is_pkg_ignored = is_ignored(&package.name, ignorelist_matcher);
+                let ignore_reason = if is_pkg_ignored {
+                    Some("matched ignorelist pattern".to_string())
+                } else {
+                    None
+                };
 
-            for result in results {
-                if let Ok(Some((last_used, count))) = result {
-                    total_usage_count += count;
+                // Query Atuin for usage of each binary with limited concurrency
+                let mut most_recent_use: Option<Zoned> = None;
+                let mut total_usage_count = 0;
 
-                    if Some(&last_used) > most_recent_use.as_ref() {
-                        most_recent_use = Some(last_used);
+                if !is_pkg_ignored {
+                    // Query binaries with controlled concurrency (limit to 4 per package)
+                    let binary_semaphore = Arc::new(Semaphore::new(4));
+
+                    let results: Vec<_> = stream::iter(binaries.clone())
+                        .map(|binary| {
+                            let bin_sem = binary_semaphore.clone();
+                            async move {
+                                let _permit = bin_sem.acquire().await.unwrap();
+                                atuin_client.query_command_usage(&binary).await
+                            }
+                        })
+                        .buffer_unordered(4)
+                        .collect()
+                        .await;
+
+                    for result in results {
+                        if let Ok(Some((last_used, count))) = result {
+                            total_usage_count += count;
+
+                            if Some(&last_used) > most_recent_use.as_ref() {
+                                most_recent_use = Some(last_used);
+                            }
+                        }
                     }
                 }
+
+                Ok::<PackageUsage, rootcause::Report<crate::error::CliCleanError>>(PackageUsage {
+                    package,
+                    last_used: most_recent_use,
+                    usage_count: total_usage_count,
+                    is_ignored: is_pkg_ignored,
+                    ignore_reason,
+                })
             }
-        }
-
-        Ok::<PackageUsage, rootcause::Report<crate::error::CliCleanError>>(PackageUsage {
-            package,
-            last_used: most_recent_use,
-            usage_count: total_usage_count,
-            is_ignored: is_pkg_ignored,
-            ignore_reason,
         })
-    });
-
-    // Execute all package analyses concurrently and collect results
-    let results = join_all(package_futures).await;
-
-    let mut package_usages = Vec::new();
-    for result in results {
-        package_usages.push(result?);
-    }
+        .buffer_unordered(max_concurrent)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
 
     // Categorize packages
     let mut unused = Vec::new();
