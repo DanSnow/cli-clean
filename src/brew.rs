@@ -4,7 +4,7 @@ use crate::{
     types::BrewPackage,
 };
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use tokio::process::Command;
 use tokio::{fs, sync::OnceCell};
@@ -59,6 +59,21 @@ impl BrewClient {
                 Ok(json)
             })
             .await
+    }
+
+    pub async fn list_used_taps(&self) -> Result<HashSet<&str>> {
+        let json = self.get_installed_info().await?;
+        let mut set = HashSet::new();
+
+        for formula in json.formulae.iter() {
+            set.insert(formula.tap.as_str());
+        }
+
+        for cask in json.casks.iter() {
+            set.insert(cask.tap.as_str());
+        }
+
+        Ok(set)
     }
 
     /// List all installed Homebrew packages

@@ -198,6 +198,7 @@ async fn main() -> Result<()> {
 
         let taps = brew_client.list_taps().await?;
         let mut cleaned_taps = 0;
+        let used_taps = brew_client.list_used_taps().await?;
 
         for tap in taps {
             // Skip protected taps
@@ -205,21 +206,20 @@ async fn main() -> Result<()> {
                 continue;
             }
 
-            // Check if tap has any packages
-            let tap_packages = brew_client.get_tap_packages(&tap).await?;
-
-            if tap_packages.is_empty() {
-                if config_result.general.dry_run {
-                    println!("{} {}", "DRY-RUN: Would untap".yellow(), tap);
-                } else {
-                    println!("{} {}", "Removing empty tap".cyan(), tap);
-                    brew_client
-                        .untap(&tap, config_result.general.dry_run)
-                        .await?;
-                    println!("{} {}", "✓ Removed tap".green(), tap);
-                }
-                cleaned_taps += 1;
+            if used_taps.contains(tap.as_str()) {
+                continue;
             }
+
+            if config_result.general.dry_run {
+                println!("{} {}", "DRY-RUN: Would untap".yellow(), tap);
+            } else {
+                println!("{} {}", "Removing empty tap".cyan(), tap);
+                brew_client
+                    .untap(&tap, config_result.general.dry_run)
+                    .await?;
+                println!("{} {}", "✓ Removed tap".green(), tap);
+            }
+            cleaned_taps += 1;
         }
 
         if cleaned_taps == 0 {
