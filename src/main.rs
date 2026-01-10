@@ -4,6 +4,7 @@ mod brew;
 mod config;
 mod error;
 mod ignorelist;
+mod model;
 mod types;
 mod ui;
 
@@ -134,7 +135,7 @@ async fn main() -> Result<()> {
 
     // Query Homebrew packages
     println!("Querying installed Homebrew packages...");
-    let packages = brew_client.list_installed_packages().await?;
+    let packages = brew_client.list_installed_formulae().await?;
     println!("Found {} installed packages", packages.len());
     println!();
 
@@ -143,13 +144,7 @@ async fn main() -> Result<()> {
     println!("(This may take a moment for large package lists)");
     println!();
 
-    let analysis = analyze_packages(
-        packages,
-        &config_result,
-        &brew_client,
-        &atuin_client,
-    )
-    .await?;
+    let analysis = analyze_packages(packages, &config_result, &brew_client, &atuin_client).await?;
 
     // Display summary
     ui::print_summary(
@@ -235,7 +230,10 @@ async fn main() -> Result<()> {
     // Report failures if any
     if !failed_packages.is_empty() {
         println!();
-        println!("{}", "Failed to uninstall the following packages:".red().bold());
+        println!(
+            "{}",
+            "Failed to uninstall the following packages:".red().bold()
+        );
         for (package, error) in &failed_packages {
             println!("  {} - {}", package.red(), error);
         }
@@ -256,13 +254,3 @@ async fn main() -> Result<()> {
 
     Ok(())
 }
-
-
-
-
-
-
-
-
-
-

@@ -10,7 +10,6 @@ pub struct BrewPackage {
     pub version: String,
     pub binaries: Vec<String>,
     pub dependencies: Vec<String>,
-    pub installed_as_dependency: bool,
 }
 
 /// Usage information for a package
