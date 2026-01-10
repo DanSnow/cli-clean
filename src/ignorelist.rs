@@ -3,7 +3,7 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 
 pub const BUILT_IN_IGNORELIST: &[&str] = &[
     // Core system libraries
-    "openssl*",        // openssl, openssl@1.1, openssl@3
+    "openssl*", // openssl, openssl@1.1, openssl@3
     "ca-certificates",
     "libressl",
     // Common dependencies
@@ -21,9 +21,12 @@ pub const BUILT_IN_IGNORELIST: &[&str] = &[
     "automake",
     "libtool",
     // Runtimes - use patterns for versioned packages
-    "python*",  // python@3, python@3.11, python@3.12
+    "python*", // python@3, python@3.11, python@3.12
     "ruby*",
     "node*",
+    "llvm*",
+    "zoxide",
+    "atuin",
     // Homebrew itself
     "brew",
 ];
@@ -34,16 +37,14 @@ pub fn build_ignorelist_matcher(user_patterns: &[String]) -> Result<GlobSet> {
 
     // Add built-in patterns
     for pattern in BUILT_IN_IGNORELIST {
-        builder.add(
-            Glob::new(pattern).map_err(|e| CliCleanError::GlobPatternError(e.to_string()))?,
-        );
+        builder
+            .add(Glob::new(pattern).map_err(|e| CliCleanError::GlobPatternError(e.to_string()))?);
     }
 
     // Add user patterns
     for pattern in user_patterns {
-        builder.add(
-            Glob::new(pattern).map_err(|e| CliCleanError::GlobPatternError(e.to_string()))?,
-        );
+        builder
+            .add(Glob::new(pattern).map_err(|e| CliCleanError::GlobPatternError(e.to_string()))?);
     }
 
     Ok(builder
