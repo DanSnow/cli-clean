@@ -53,10 +53,16 @@ pub struct GeneralConfig {
     pub dry_run: bool,
     #[serde(default)]
     pub verbose: bool,
+    #[serde(default = "default_leaves_only")]
+    pub leaves_only: bool,
 }
 
 fn default_threshold() -> u32 {
     3
+}
+
+fn default_leaves_only() -> bool {
+    true
 }
 
 impl Default for GeneralConfig {
@@ -65,6 +71,7 @@ impl Default for GeneralConfig {
             unused_threshold_months: 3,
             dry_run: false,
             verbose: false,
+            leaves_only: true,
         }
     }
 }

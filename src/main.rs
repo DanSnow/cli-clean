@@ -35,6 +35,10 @@ struct Args {
     #[arg(long)]
     skip_tap_cleanup: bool,
 
+    /// Include all packages (not just leaves). By default, only leaf packages (packages that aren't dependencies of other packages) are considered
+    #[arg(long)]
+    include_all: bool,
+
     /// Log level (trace, debug, info, warn, error)
     #[arg(long, value_name = "LEVEL")]
     log_level: Option<String>,
@@ -107,6 +111,9 @@ async fn main() -> Result<()> {
     }
     if args.verbose {
         config_result.general.verbose = true;
+    }
+    if args.include_all {
+        config_result.general.leaves_only = false;
     }
 
     if config_result.general.dry_run {

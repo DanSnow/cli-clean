@@ -6,8 +6,22 @@ use crate::types::{AnalysisResult, BrewPackage, Config, PackageUsage};
 use futures::stream::{self, StreamExt};
 use indicatif::{ProgressBar, ProgressStyle};
 use jiff::{Span, Zoned};
+use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
+
+/// Build a set of package names that are dependencies of other packages
+fn build_dependency_set(packages: &[BrewPackage]) -> HashSet<String> {
+    let mut dependency_set = HashSet::new();
+
+    for package in packages {
+        for dep in &package.dependencies {
+            dependency_set.insert(dep.clone());
+        }
+    }
+
+    dependency_set
+}
 
 pub async fn analyze_packages(
     packages: Vec<BrewPackage>,
@@ -17,6 +31,24 @@ pub async fn analyze_packages(
 ) -> Result<AnalysisResult> {
     // Build ignorelist matcher from patterns
     let ignorelist_matcher = build_ignorelist_matcher(&config.ignorelist.packages)?;
+
+    // Filter for leaf packages if configured
+    let packages_to_analyze = if config.general.leaves_only {
+        let dependency_set = build_dependency_set(&packages);
+        let leaf_count = packages.iter().filter(|p| !dependency_set.contains(&p.name)).count();
+        tracing::debug!(
+            "Filtering for leaf packages only: {} total packages, {} are dependencies, {} are leaves",
+            packages.len(),
+            dependency_set.len(),
+            leaf_count
+        );
+        packages
+            .into_iter()
+            .filter(|p| !dependency_set.contains(&p.name))
+            .collect()
+    } else {
+        packages
+    };
 
     // Calculate threshold date
     let now = Zoned::now();
@@ -38,7 +70,7 @@ pub async fn analyze_packages(
     let semaphore = Arc::new(Semaphore::new(max_concurrent));
 
     // Create progress bar
-    let total_packages = packages.len();
+    let total_packages = packages_to_analyze.len();
     let pb = ProgressBar::new(total_packages as u64);
     pb.set_style(
         ProgressStyle::default_bar()
@@ -48,7 +80,7 @@ pub async fn analyze_packages(
     );
 
     // Analyze packages with controlled concurrency
-    let package_usages: Vec<PackageUsage> = stream::iter(packages)
+    let package_usages: Vec<PackageUsage> = stream::iter(packages_to_analyze)
         .map(|mut package| {
             let sem = semaphore.clone();
             let ignorelist_matcher = &ignorelist_matcher;

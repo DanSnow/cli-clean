@@ -4,6 +4,9 @@
 unused_threshold_months = 3
 dry_run = false
 verbose = false
+# Only analyze leaf packages (packages that aren't dependencies of other packages)
+# Set to false to analyze all packages
+leaves_only = true
 
 [ignorelist]
 packages = []
