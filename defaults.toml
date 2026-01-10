@@ -1,0 +1,15 @@
+# Default configuration for cli-clean
+
+[general]
+unused_threshold_months = 3
+dry_run = false
+verbose = false
+
+[ignorelist]
+packages = []
+
+[atuin]
+
+[homebrew]
+cleanup_taps = true
+protected_taps = ["homebrew/core", "homebrew/cask"]

@@ -1,0 +1,187 @@
+mod analysis;
+mod atuin;
+mod brew;
+mod config;
+mod error;
+mod ignorelist;
+mod types;
+mod ui;
+
+use analysis::analyze_packages;
+use atuin::AtuinClient;
+use brew::BrewClient;
+use clap::Parser;
+use colored::*;
+use config::load_config;
+use error::Result;
+use tracing_subscriber::{EnvFilter, fmt};
+
+#[derive(Parser, Debug)]
+#[command(author, version, about, long_about = None)]
+struct Args {
+    /// Run in dry-run mode (show what would be removed without actually removing)
+    #[arg(short = 'n', long)]
+    dry_run: bool,
+
+    /// Enable verbose output
+    #[arg(short, long)]
+    verbose: bool,
+
+    /// Custom config file path
+    #[arg(short, long)]
+    config: Option<String>,
+
+    /// Skip tap cleanup
+    #[arg(long)]
+    skip_tap_cleanup: bool,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args = Args::parse();
+
+    // Initialize logging
+    let filter = if args.verbose {
+        EnvFilter::new("debug")
+    } else {
+        EnvFilter::new("info")
+    };
+
+    fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .without_time()
+        .init();
+
+    // Load configuration
+    let mut config_result = load_config(args.config.as_deref())?;
+
+    // CLI args override config
+    if args.dry_run {
+        config_result.general.dry_run = true;
+    }
+    if args.verbose {
+        config_result.general.verbose = true;
+    }
+
+    if config_result.general.dry_run {
+        println!("{}", "Running in DRY-RUN mode".yellow().bold());
+        println!();
+    }
+
+    // Initialize clients
+    let brew_client = BrewClient::new(config_result.homebrew.binary_path.clone())?;
+    let atuin_client = AtuinClient::new(config_result.atuin.binary_path.clone())?;
+
+    // Verify dependencies are installed
+    println!("Verifying dependencies...");
+    brew_client.verify_installed().await?;
+    atuin_client.verify_installed().await?;
+    println!("{}", "✓ Dependencies verified".green());
+    println!();
+
+    // Query Homebrew packages
+    println!("Querying installed Homebrew packages...");
+    let packages = brew_client.list_installed_packages().await?;
+    println!("Found {} installed packages", packages.len());
+    println!();
+
+    // Analyze usage via Atuin
+    println!("Analyzing command history with Atuin...");
+    println!("(This may take a moment for large package lists)");
+    println!();
+
+    let analysis = analyze_packages(
+        packages,
+        &config_result,
+        &brew_client,
+        &atuin_client,
+    )
+    .await?;
+
+    // Display summary
+    ui::print_summary(
+        analysis.unused_packages.len(),
+        analysis.used_packages.len(),
+        analysis.ignored_packages.len(),
+        config_result.general.unused_threshold_months,
+    );
+
+    if analysis.unused_packages.is_empty() {
+        println!("{}", "No unused packages to clean up!".green().bold());
+        return Ok(());
+    }
+
+    // Interactive selection
+    let selected = ui::select_packages_for_removal(&analysis.unused_packages)?;
+
+    if selected.is_empty() {
+        println!("No packages selected for removal.");
+        return Ok(());
+    }
+
+    // Uninstall packages
+    println!();
+    for package in &selected {
+        if config_result.general.dry_run {
+            println!("{} {}", "DRY-RUN: Would uninstall".yellow(), package);
+        } else {
+            println!("{} {}", "Uninstalling".cyan(), package);
+            brew_client
+                .uninstall_package(package, config_result.general.dry_run)
+                .await?;
+            println!("{} {}", "✓ Uninstalled".green(), package);
+        }
+    }
+
+    // Tap cleanup
+    if config_result.homebrew.cleanup_taps && !args.skip_tap_cleanup {
+        println!();
+        println!("Checking for empty taps...");
+
+        let taps = brew_client.list_taps().await?;
+        let mut cleaned_taps = 0;
+
+        for tap in taps {
+            // Skip protected taps
+            if config_result.homebrew.protected_taps.contains(&tap) {
+                continue;
+            }
+
+            // Check if tap has any packages
+            let tap_packages = brew_client.get_tap_packages(&tap).await?;
+
+            if tap_packages.is_empty() {
+                if config_result.general.dry_run {
+                    println!("{} {}", "DRY-RUN: Would untap".yellow(), tap);
+                } else {
+                    println!("{} {}", "Removing empty tap".cyan(), tap);
+                    brew_client
+                        .untap(&tap, config_result.general.dry_run)
+                        .await?;
+                    println!("{} {}", "✓ Removed tap".green(), tap);
+                }
+                cleaned_taps += 1;
+            }
+        }
+
+        if cleaned_taps == 0 {
+            println!("{}", "No empty taps found".green());
+        }
+    }
+
+    println!();
+    println!("{}", "Done!".green().bold());
+
+    Ok(())
+}
+
+
+
+
+
+
+
+
+
+
