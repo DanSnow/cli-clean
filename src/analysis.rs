@@ -4,6 +4,7 @@ use crate::error::Result;
 use crate::ignorelist::{build_ignorelist_matcher, is_ignored};
 use crate::types::{AnalysisResult, BrewPackage, Config, PackageUsage};
 use futures::stream::{self, StreamExt};
+use indicatif::{ProgressBar, ProgressStyle};
 use jiff::{Span, Zoned};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -36,15 +37,29 @@ pub async fn analyze_packages(
         .min(16);
     let semaphore = Arc::new(Semaphore::new(max_concurrent));
 
+    // Create progress bar
+    let total_packages = packages.len();
+    let pb = ProgressBar::new(total_packages as u64);
+    pb.set_style(
+        ProgressStyle::default_bar()
+            .template("[{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len} {msg}")
+            .unwrap()
+            .progress_chars("█▓▒░ ")
+    );
+
     // Analyze packages with controlled concurrency
     let package_usages: Vec<PackageUsage> = stream::iter(packages)
         .map(|mut package| {
             let sem = semaphore.clone();
             let ignorelist_matcher = &ignorelist_matcher;
+            let pb = pb.clone();
 
             async move {
                 // Acquire semaphore permit to limit concurrency
                 let _permit = sem.acquire().await.unwrap();
+
+                // Update progress bar with current package
+                pb.set_message(format!("Analyzing {}", package.name));
 
                 // Get binaries for this package
                 let binaries = brew_client.get_package_binaries(&package.name).await?;
@@ -89,6 +104,9 @@ pub async fn analyze_packages(
                     }
                 }
 
+                // Increment progress bar
+                pb.inc(1);
+
                 Ok::<PackageUsage, rootcause::Report<crate::error::CliCleanError>>(PackageUsage {
                     package,
                     last_used: most_recent_use,
@@ -103,6 +121,9 @@ pub async fn analyze_packages(
         .await
         .into_iter()
         .collect::<Result<Vec<_>>>()?;
+
+    // Finish progress bar
+    pb.finish_with_message("Analysis complete");
 
     // Categorize packages
     let mut unused = Vec::new();

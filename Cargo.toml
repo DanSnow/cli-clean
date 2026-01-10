@@ -45,3 +45,6 @@ rootcause = "0.11.1"
 
 # Async utilities for concurrent operations
 futures = "0.3"
+
+# Progress bar
+indicatif = "0.17"
