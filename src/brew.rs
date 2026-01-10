@@ -226,12 +226,28 @@ impl BrewClient {
         let packages: Vec<String> = json
             .as_array()
             .and_then(|arr| arr.first())
-            .and_then(|tap_info| tap_info["formula_names"].as_array())
-            .map(|names| {
-                names
-                    .iter()
-                    .filter_map(|v| v.as_str().map(String::from))
-                    .collect()
+            .map(|tap_info| {
+                let mut all_packages = Vec::new();
+
+                // Add formulae
+                if let Some(formulae) = tap_info["formula_names"].as_array() {
+                    all_packages.extend(
+                        formulae
+                            .iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                    );
+                }
+
+                // Add casks
+                if let Some(casks) = tap_info["cask_names"].as_array() {
+                    all_packages.extend(
+                        casks
+                            .iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                    );
+                }
+
+                all_packages
             })
             .unwrap_or_default();
 

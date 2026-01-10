@@ -31,6 +31,8 @@ impl AtuinClient {
     /// Query Atuin for the usage of a specific binary
     /// Returns the most recent usage time and total count
     pub async fn query_command_usage(&self, binary: &str) -> Result<Option<(Zoned, usize)>> {
+        tracing::debug!("Querying Atuin for binary: {}", binary);
+
         // Query atuin with custom format: {time},{command}
         let output = Command::new(&self.atuin_path)
             .args(["search", "-f", "{time},{command}", binary])
@@ -40,6 +42,7 @@ impl AtuinClient {
 
         if !output.status.success() {
             // No matches found is okay, not an error
+            tracing::debug!("No Atuin matches found for binary: {}", binary);
             return Ok(None);
         }
 
@@ -47,11 +50,18 @@ impl AtuinClient {
         let lines: Vec<&str> = stdout.lines().collect();
 
         if lines.is_empty() {
+            tracing::debug!("No Atuin matches found for binary: {}", binary);
             return Ok(None);
         }
 
         let mut most_recent: Option<Zoned> = None;
         let count = lines.len();
+
+        tracing::debug!(
+            "Found {} Atuin matches for binary: {}",
+            count,
+            binary
+        );
 
         // Parse each line to find the most recent timestamp
         for line in &lines {

@@ -65,6 +65,13 @@ pub async fn analyze_packages(
                 let binaries = brew_client.get_package_binaries(&package.name).await?;
                 package.binaries = binaries.clone();
 
+                // Skip packages without binaries - they can't be tracked via command history
+                if binaries.is_empty() {
+                    tracing::debug!("Skipping package {} (no binaries found)", package.name);
+                    pb.inc(1);
+                    return Ok::<Option<PackageUsage>, rootcause::Report<crate::error::CliCleanError>>(None);
+                }
+
                 // Check if package is ignored
                 let is_pkg_ignored = is_ignored(&package.name, ignorelist_matcher);
                 let ignore_reason = if is_pkg_ignored {
@@ -93,13 +100,27 @@ pub async fn analyze_packages(
                         .collect()
                         .await;
 
-                    for result in results {
+                    for (i, result) in results.iter().enumerate() {
+                        let binary_name = &binaries[i];
                         if let Ok(Some((last_used, count))) = result {
+                            tracing::debug!(
+                                "Package {}: binary '{}' usage found - last_used: {}, count: {}",
+                                package.name,
+                                binary_name,
+                                last_used,
+                                count
+                            );
                             total_usage_count += count;
 
-                            if Some(&last_used) > most_recent_use.as_ref() {
-                                most_recent_use = Some(last_used);
+                            if Some(last_used) > most_recent_use.as_ref() {
+                                most_recent_use = Some(last_used.clone());
                             }
+                        } else {
+                            tracing::debug!(
+                                "Package {}: binary '{}' - no usage found in Atuin history",
+                                package.name,
+                                binary_name
+                            );
                         }
                     }
                 }
@@ -107,20 +128,23 @@ pub async fn analyze_packages(
                 // Increment progress bar
                 pb.inc(1);
 
-                Ok::<PackageUsage, rootcause::Report<crate::error::CliCleanError>>(PackageUsage {
+                Ok::<Option<PackageUsage>, rootcause::Report<crate::error::CliCleanError>>(Some(PackageUsage {
                     package,
                     last_used: most_recent_use,
                     usage_count: total_usage_count,
                     is_ignored: is_pkg_ignored,
                     ignore_reason,
-                })
+                }))
             }
         })
         .buffer_unordered(max_concurrent)
         .collect::<Vec<_>>()
         .await
         .into_iter()
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect();
 
     // Finish progress bar
     pb.finish_with_message("Analysis complete");

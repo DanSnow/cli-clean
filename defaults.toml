@@ -12,4 +12,4 @@ packages = []
 
 [homebrew]
 cleanup_taps = true
-protected_taps = ["homebrew/core", "homebrew/cask"]
+protected_taps = ["homebrew/core", "homebrew/cask", "buo/cask-upgrade"]
