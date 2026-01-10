@@ -14,7 +14,7 @@ use clap::Parser;
 use colored::*;
 use config::load_config;
 use error::Result;
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -23,7 +23,7 @@ struct Args {
     #[arg(short = 'n', long)]
     dry_run: bool,
 
-    /// Enable verbose output
+    /// Enable verbose output (sets log level to debug)
     #[arg(short, long)]
     verbose: bool,
 
@@ -34,6 +34,14 @@ struct Args {
     /// Skip tap cleanup
     #[arg(long)]
     skip_tap_cleanup: bool,
+
+    /// Log level (trace, debug, info, warn, error)
+    #[arg(long, value_name = "LEVEL")]
+    log_level: Option<String>,
+
+    /// Write logs to file
+    #[arg(long, value_name = "FILE")]
+    log_file: Option<String>,
 }
 
 #[tokio::main]
@@ -41,17 +49,54 @@ async fn main() -> Result<()> {
     let args = Args::parse();
 
     // Initialize logging
-    let filter = if args.verbose {
-        EnvFilter::new("debug")
+    // Priority: --log-level > RUST_LOG env var > --verbose flag > default (info)
+    let filter = if let Some(level) = &args.log_level {
+        EnvFilter::try_new(level)
+            .expect("Invalid log level. Valid levels: trace, debug, info, warn, error")
     } else {
-        EnvFilter::new("info")
+        EnvFilter::try_from_default_env()
+            .or_else(|_| {
+                if args.verbose {
+                    EnvFilter::try_new("debug")
+                } else {
+                    EnvFilter::try_new("info")
+                }
+            })
+            .unwrap()
     };
 
-    fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .without_time()
-        .init();
+    // Setup logging with optional file output
+    if let Some(log_file_path) = &args.log_file {
+        // Log to both console and file
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_file_path)
+            .expect("Failed to open log file");
+
+        let file_layer = fmt::layer()
+            .with_writer(std::sync::Arc::new(file))
+            .with_ansi(false)
+            .with_target(true);
+
+        let console_layer = fmt::layer()
+            .with_writer(std::io::stdout)
+            .with_target(false)
+            .without_time();
+
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(file_layer)
+            .with(console_layer)
+            .init();
+    } else {
+        // Log to console only
+        fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .without_time()
+            .init();
+    }
 
     // Load configuration
     let mut config_result = load_config(args.config.as_deref())?;

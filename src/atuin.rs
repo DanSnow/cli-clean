@@ -55,11 +55,12 @@ impl AtuinClient {
         }
 
         let mut most_recent: Option<Zoned> = None;
-        let count = lines.len();
+        let mut matched_count = 0;
+        let mut parse_failures = 0;
 
         tracing::debug!(
-            "Found {} Atuin matches for binary: {}",
-            count,
+            "Found {} Atuin raw matches for binary: {}",
+            lines.len(),
             binary
         );
 
@@ -69,19 +70,52 @@ impl AtuinClient {
                 // Check if the command actually starts with our binary
                 let cmd_name = Self::extract_binary_name(cmd);
                 if cmd_name != binary {
+                    tracing::trace!(
+                        "Binary mismatch: expected '{}', got '{}' from command '{}'",
+                        binary,
+                        cmd_name,
+                        cmd
+                    );
                     continue;
                 }
 
                 // Parse the timestamp
-                if let Ok(timestamp) = Self::parse_atuin_timestamp(timestamp_str) {
-                    if most_recent.is_none() || timestamp > most_recent.clone().unwrap() {
-                        most_recent = Some(timestamp);
+                match Self::parse_atuin_timestamp(timestamp_str) {
+                    Ok(timestamp) => {
+                        matched_count += 1;
+                        if most_recent.is_none() || timestamp > most_recent.clone().unwrap() {
+                            most_recent = Some(timestamp);
+                        }
+                    }
+                    Err(_) => {
+                        parse_failures += 1;
+                        tracing::trace!(
+                            "Failed to parse timestamp '{}' for command '{}'",
+                            timestamp_str,
+                            cmd
+                        );
                     }
                 }
             }
         }
 
-        Ok(most_recent.map(|ts| (ts, count)))
+        if matched_count > 0 {
+            tracing::debug!(
+                "Successfully matched {} commands for binary '{}' (parse failures: {})",
+                matched_count,
+                binary,
+                parse_failures
+            );
+        } else {
+            tracing::debug!(
+                "No valid matches for binary '{}' (raw lines: {}, parse failures: {})",
+                binary,
+                lines.len(),
+                parse_failures
+            );
+        }
+
+        Ok(most_recent.map(|ts| (ts, matched_count)))
     }
 
     /// Extract the binary name from a command string
@@ -123,11 +157,24 @@ impl AtuinClient {
             .map_err(|e| CliCleanError::AtuinParseError(e.to_string()))?;
 
         if let Some(caps) = re.captures(timestamp_str) {
+            // Try to parse as local time first, then fall back to UTC
             let datetime_str = format!(
-                "{}-{}-{}T{}:{}:{}Z",
+                "{}-{}-{}T{}:{}:{}",
                 &caps[1], &caps[2], &caps[3], &caps[4], &caps[5], &caps[6]
             );
-            if let Ok(timestamp) = datetime_str.parse::<Zoned>() {
+
+            // Try parsing with local timezone
+            use jiff::civil::DateTime;
+            if let Ok(dt) = datetime_str.parse::<DateTime>() {
+                // Convert to system/local timezone
+                if let Ok(zoned) = dt.to_zoned(jiff::tz::TimeZone::system()) {
+                    return Ok(zoned);
+                }
+            }
+
+            // Fall back to UTC if local timezone fails
+            let datetime_str_utc = format!("{}Z", datetime_str);
+            if let Ok(timestamp) = datetime_str_utc.parse::<Zoned>() {
                 return Ok(timestamp);
             }
         }
