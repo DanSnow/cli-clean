@@ -152,7 +152,7 @@ export CLI_CLEAN_ATUIN_BINARY_PATH=/custom/path/to/atuin
 ## How It Works
 
 1. **Query Packages**: Retrieves all installed Homebrew packages via `brew info --json=v2 --installed`
-2. **Extract Binaries**: For each package, finds all installed executables via `brew list <package>`
+2. **Extract Binaries**: For each package, directly crawls the filesystem (`/opt/homebrew/Cellar` or `/usr/local/Cellar`) to find installed executables (faster than running `brew list` for each package)
 3. **Check History**: Queries Atuin for each binary using `atuin search -f '{time},{command}' <binary>`
 4. **Analyze Usage**: Determines the most recent usage across all binaries for each package
 5. **Apply Filters**: Excludes packages matching ignorelist patterns
