@@ -14,6 +14,9 @@ pub enum CliCleanError {
     #[error("Failed to parse configuration: {0}")]
     ConfigParseError(String),
 
+    #[error("Cannot determine config file path: HOME environment variable is not set")]
+    ConfigPathNotFound,
+
     #[error("Failed to parse Homebrew JSON: {0}")]
     BrewJsonParseError(String),
 
@@ -25,9 +28,6 @@ pub enum CliCleanError {
 
     #[error("IO error")]
     IoError(#[from] std::io::Error),
-
-    #[error("XDG error")]
-    XdgError(#[from] xdg::BaseDirectoriesError),
 
     #[error("User cancelled operation")]
     UserCancelled,

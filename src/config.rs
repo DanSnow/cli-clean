@@ -1,22 +1,21 @@
 use crate::error::{CliCleanError, Result};
 use crate::types::Config;
 use figment::{
-    providers::{Env, Format, Toml},
     Figment,
+    providers::{Env, Format, Toml},
 };
 use std::path::PathBuf;
 use xdg::BaseDirectories;
 
 pub fn load_config(custom_path: Option<&str>) -> Result<Config> {
-    let xdg_dirs = BaseDirectories::with_prefix("cli-clean")
-        .map_err(|e| CliCleanError::XdgError(e))?;
+    let xdg_dirs = BaseDirectories::with_prefix("cli-clean");
 
     let config_path = if let Some(path) = custom_path {
         PathBuf::from(path)
     } else {
         xdg_dirs
             .find_config_file("config.toml")
-            .unwrap_or_else(|| xdg_dirs.get_config_home().join("config.toml"))
+            .ok_or_else(|| CliCleanError::ConfigPathNotFound)?
     };
 
     let mut figment = Figment::new()
