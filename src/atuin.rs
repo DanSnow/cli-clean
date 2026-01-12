@@ -147,7 +147,9 @@ impl AtuinClient {
         if let Ok(unix_secs) = timestamp_str.parse::<i64>() {
             use jiff::Timestamp;
             if let Ok(ts) = Timestamp::from_second(unix_secs) {
-                return Ok(ts.in_tz("UTC").map_err(|e: jiff::Error| CliCleanError::AtuinParseError(e.to_string()))?);
+                return Ok(ts
+                    .in_tz("UTC")
+                    .map_err(|e: jiff::Error| CliCleanError::AtuinParseError(e.to_string()))?);
             }
         }
 
@@ -179,10 +181,10 @@ impl AtuinClient {
             }
         }
 
-        Err(CliCleanError::AtuinParseError(format!(
-            "Unable to parse timestamp: {}",
-            timestamp_str
-        )).into())
+        Err(
+            CliCleanError::AtuinParseError(format!("Unable to parse timestamp: {}", timestamp_str))
+                .into(),
+        )
     }
 }
 
@@ -193,7 +195,10 @@ mod tests {
     #[test]
     fn test_extract_binary_name() {
         assert_eq!(AtuinClient::extract_binary_name("git status"), "git");
-        assert_eq!(AtuinClient::extract_binary_name("/usr/bin/git status"), "git");
+        assert_eq!(
+            AtuinClient::extract_binary_name("/usr/bin/git status"),
+            "git"
+        );
         assert_eq!(
             AtuinClient::extract_binary_name("/opt/homebrew/bin/bat file.txt"),
             "bat"

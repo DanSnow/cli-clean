@@ -29,9 +29,7 @@ pub fn select_packages_for_removal(unused_packages: &[PackageUsage]) -> Result<V
 
             format!(
                 "{:<30} (last used: {:<15}){}",
-                usage.package.name,
-                last_used_str,
-                binaries_str
+                usage.package.name, last_used_str, binaries_str
             )
         })
         .collect();
@@ -59,9 +57,7 @@ pub fn select_packages_for_removal(unused_packages: &[PackageUsage]) -> Result<V
     // Extract package names from selected options
     let package_names: Vec<String> = selected
         .iter()
-        .filter_map(|opt| {
-            opt.split_whitespace().next().map(String::from)
-        })
+        .filter_map(|opt| opt.split_whitespace().next().map(String::from))
         .collect();
 
     // Confirmation
@@ -89,8 +85,18 @@ pub fn print_summary(
 ) {
     println!();
     println!("{}", "Analysis Summary:".cyan().bold());
-    println!("  {} unused packages (not used in {} months)", unused_count.to_string().yellow(), threshold_months);
-    println!("  {} actively used packages", used_count.to_string().green());
-    println!("  {} ignored packages (in ignorelist)", ignored_count.to_string().blue());
+    println!(
+        "  {} unused packages (not used in {} months)",
+        unused_count.to_string().yellow(),
+        threshold_months
+    );
+    println!(
+        "  {} actively used packages",
+        used_count.to_string().green()
+    );
+    println!(
+        "  {} ignored packages (in ignorelist)",
+        ignored_count.to_string().blue()
+    );
     println!();
 }

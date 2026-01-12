@@ -35,7 +35,10 @@ pub async fn analyze_packages(
     // Filter for leaf packages if configured
     let packages_to_analyze = if config.general.leaves_only {
         let dependency_set = build_dependency_set(&packages);
-        let leaf_count = packages.iter().filter(|p| !dependency_set.contains(&p.name)).count();
+        let leaf_count = packages
+            .iter()
+            .filter(|p| !dependency_set.contains(&p.name))
+            .count();
         tracing::debug!(
             "Filtering for leaf packages only: {} total packages, {} are dependencies, {} are leaves",
             packages.len(),
@@ -76,7 +79,7 @@ pub async fn analyze_packages(
         ProgressStyle::default_bar()
             .template("[{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len} {msg}")
             .unwrap()
-            .progress_chars("█▓▒░ ")
+            .progress_chars("█▓▒░ "),
     );
 
     // Analyze packages with controlled concurrency
@@ -101,7 +104,10 @@ pub async fn analyze_packages(
                 if binaries.is_empty() {
                     tracing::debug!("Skipping package {} (no binaries found)", package.name);
                     pb.inc(1);
-                    return Ok::<Option<PackageUsage>, rootcause::Report<crate::error::CliCleanError>>(None);
+                    return Ok::<
+                        Option<PackageUsage>,
+                        rootcause::Report<crate::error::CliCleanError>,
+                    >(None);
                 }
 
                 // Check if package is ignored
@@ -160,13 +166,15 @@ pub async fn analyze_packages(
                 // Increment progress bar
                 pb.inc(1);
 
-                Ok::<Option<PackageUsage>, rootcause::Report<crate::error::CliCleanError>>(Some(PackageUsage {
-                    package,
-                    last_used: most_recent_use,
-                    usage_count: total_usage_count,
-                    is_ignored: is_pkg_ignored,
-                    ignore_reason,
-                }))
+                Ok::<Option<PackageUsage>, rootcause::Report<crate::error::CliCleanError>>(Some(
+                    PackageUsage {
+                        package,
+                        last_used: most_recent_use,
+                        usage_count: total_usage_count,
+                        is_ignored: is_pkg_ignored,
+                        ignore_reason,
+                    },
+                ))
             }
         })
         .buffer_unordered(max_concurrent)
