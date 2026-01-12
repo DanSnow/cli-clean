@@ -129,9 +129,9 @@ protected_taps = [
 
 The following packages are never suggested for removal:
 
-- **System Libraries**: openssl*, ca-certificates, libressl, zlib, readline, sqlite, xz, libffi, gdbm, ncurses
+- **System Libraries**: openssl\*, ca-certificates, libressl, zlib, readline, sqlite, xz, libffi, gdbm, ncurses
 - **Build Tools**: pkg-config, cmake, autoconf, automake, libtool
-- **Runtimes**: python*, ruby*, node*
+- **Runtimes**: python*, ruby*, node\*
 - **Core**: brew
 
 ### Environment Variables
@@ -297,7 +297,7 @@ The project is organized into modules:
 
 ## License
 
-[Your License Here]
+MIT
 
 ## Contributing
 

@@ -2,6 +2,7 @@
 name = "cli-clean"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 # CLI argument parsing
@@ -15,7 +16,13 @@ serde = { version = "1.0", features = ["derive"] }
 jiff = "0.2.18"
 
 # Process execution
-tokio = { version = "1.45", features = ["process", "rt-multi-thread", "macros", "sync", "fs"] }
+tokio = { version = "1.45", features = [
+    "process",
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "fs",
+] }
 
 # JSON parsing (for Homebrew output)
 serde_json = "1.0"
