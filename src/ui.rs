@@ -41,6 +41,14 @@ pub fn select_packages_for_removal(unused_packages: &[PackageUsage]) -> Result<V
         "Select packages to uninstall (Space to select, Enter to confirm):",
         options,
     )
+    .with_formatter(&|selected| {
+        // Show only package names (first word of each option) after selection
+        selected
+            .iter()
+            .filter_map(|opt| opt.value.split_whitespace().next())
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
     .prompt()
     .map_err(|_| CliCleanError::UserCancelled)?;
 
