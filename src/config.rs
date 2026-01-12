@@ -14,7 +14,7 @@ pub fn load_config(custom_path: Option<&str>) -> Result<Config> {
         PathBuf::from(path)
     } else {
         xdg_dirs
-            .find_config_file("config.toml")
+            .get_config_file("config.toml")
             .ok_or_else(|| CliCleanError::ConfigPathNotFound)?
     };
 
